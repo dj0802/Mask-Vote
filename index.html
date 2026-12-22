@@ -86,6 +86,16 @@ details summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;alig
 .vbtn.dim{opacity:.4}
 .vor{text-align:center;font-family:"Black Han Sans",sans-serif;color:var(--gold);font-size:26px}
 .vfoot{text-align:center}
+.all4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:900px){.all4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.all4 .card .nm{font-size:clamp(22px,2.4vw,38px)}
+.all4 .card .cnt{font-size:clamp(40px,5vw,80px)}
+.card.c0,.vbtn.c0{background:linear-gradient(160deg,#a3122f,#5c0f22)}
+.card.c1,.vbtn.c1{background:linear-gradient(160deg,#1f55c9,#10285c)}
+.card.c2,.vbtn.c2{background:linear-gradient(160deg,#1f8a4c,#0b3a20)}
+.card.c3,.vbtn.c3{background:linear-gradient(160deg,#7a3ad1,#2d1257)}
+.vgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.vgrid .vbtn{min-height:120px;font-size:clamp(24px,7vw,34px)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -108,10 +118,10 @@ details summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;alig
       <span id="phase" class="phase">대기</span>
       <span id="phaseHelp" class="small" style="margin-left:auto"></span>
     </div>
-    <div class="vs">
+    <div class="vs" id="vsBox">
       <div class="card a" id="cardA">
         <div class="crown hide" id="crownA">👑 승리</div>
-        <div class="no">먼저 부른 가수</div>
+        <div class="no">1번 · 먼저 부른 가수</div>
         <div class="nm" id="nameA"></div>
         <div class="cnt" id="cntA">?</div>
         <div class="pct" id="pctA"></div>
@@ -120,13 +130,14 @@ details summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;alig
       <div class="x">VS</div>
       <div class="card b" id="cardB">
         <div class="crown hide" id="crownB">👑 승리</div>
-        <div class="no">나중에 부른 가수</div>
+        <div class="no">2번 · 나중에 부른 가수</div>
         <div class="nm" id="nameB"></div>
         <div class="cnt" id="cntB">?</div>
         <div class="pct" id="pctB"></div>
         <div class="adj"><span class="small">손들기 보정</span><button data-adj="b,-1" aria-label="2번 한 표 빼기">−1</button><button data-adj="b,1" aria-label="2번 한 표 더하기">+1</button><span class="small" id="adjB"></span></div>
       </div>
     </div>
+    <div class="all4 hide" id="all4"></div>
     <div class="bar" id="bar"><i class="ba" id="barA" style="width:50%"></i><i class="bb" id="barB" style="width:50%"></i></div>
     <div class="ctrl">
       <button class="red" id="bOpen">▶ 투표 시작</button>
@@ -153,7 +164,7 @@ details summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;alig
         <div class="masks" id="masks"></div>
         <div class="small" style="margin:14px 0 6px">대결 순서</div>
         <div class="mlist" id="mlist"></div>
-        <div class="ctrl" style="margin-top:10px"><button id="bAddM">+ 대결 추가</button></div>
+        <div class="ctrl" style="margin-top:10px"><button id="bAddM">+ 대결 추가</button><button id="bAddAll">+ 인기 투표 추가</button></div>
         <hr style="border-color:var(--line);margin:16px 0">
         <div class="ctrl"><button id="bResetM">이 대결 표 초기화</button><button id="bResetAll">전체 새로 시작</button></div>
         <div class="small" id="resetMsg" style="margin-top:6px"></div>
@@ -2510,17 +2521,25 @@ function host() {
   const fresh = () => ({
     peerId: 'mask-vote-' + rid(8),
     masks: ['가면 1', '가면 2', '가면 3', '가면 4'],
-    matches: [{a: 0, b: 1}, {a: 2, b: 3}],
+    matches: [{a: 0, b: 1}, {a: 2, b: 3}, {t: 'all'}],
     cur: 0, phase: 'idle', votes: {}, adj: {}, live: false
   });
   let S = store.get(KEY, null) || fresh();
+  if (!S.matches.some(x => x.t === 'all')) S.matches.push({t: 'all'}); // 인기 투표(가면 1~4) 추가
   const save = () => store.set(KEY, S);
   save();
 
   const conns = new Map(); // conn -> deviceId
   const m = () => S.matches[S.cur] || S.matches[0];
   const votesOf = i => S.votes[i] || (S.votes[i] = {});
-  const adjOf = i => S.adj[i] || (S.adj[i] = {a: 0, b: 0});
+  const isAllAt = i => !!(S.matches[i] && S.matches[i].t === 'all');
+  const isAll = () => isAllAt(S.cur);
+  const adjOf = i => S.adj[i] || (S.adj[i] = isAllAt(i) ? {0: 0, 1: 0, 2: 0, 3: 0} : {a: 0, b: 0});
+  function tallyAll(i = S.cur) {
+    const v = votesOf(i), a0 = adjOf(i), ph = [0, 0, 0, 0];
+    for (const c of Object.values(v)) { const k = +c; if (k >= 0 && k < 4) ph[k]++; }
+    return {n: ph.map((x, k) => Math.max(0, x + (a0[k] || 0))), phone: ph.reduce((p, q) => p + q, 0)};
+  }
   function tally(i = S.cur) {
     const v = votesOf(i), a0 = adjOf(i);
     let a = 0, b = 0;
@@ -2566,11 +2585,20 @@ function host() {
     if (d.t === 'hello') { conns.set(c, dev); count(); sendState(c); return; }
     if (d.t === 'vote') {
       conns.set(c, dev);
-      if (S.phase !== 'open' || d.m !== S.cur || !['a', 'b'].includes(d.c)) { sendState(c); return; }
+      const okC = isAll() ? ['0', '1', '2', '3'] : ['a', 'b'];
+      if (S.phase !== 'open' || d.m !== S.cur || !okC.includes(d.c)) { sendState(c); return; }
       votesOf(S.cur)[dev] = d.c; save(); render(); broadcast();
     }
   }
   function stateFor(dev) {
+    if (isAll()) {
+      const ta = tallyAll();
+      return {
+        t: 'state', kind: 'all', phase: S.phase, m: S.cur, round: S.cur + 1, total: S.matches.length,
+        names: S.masks.slice(0, 4), my: dev ? (votesOf(S.cur)[dev] || null) : null,
+        result: S.phase === 'revealed' ? ta.n : null
+      };
+    }
     const t = tally();
     return {
       t: 'state', phase: S.phase, m: S.cur, round: S.cur + 1, total: S.matches.length,
@@ -2584,7 +2612,41 @@ function host() {
 
   // ---------- render ----------
   const PH = {idle: ['대기', '‘투표 시작’을 누르면 휴대폰에 버튼이 열립니다'], open: ['투표 중', '관객이 휴대폰으로 투표하는 중'], closed: ['마감', '‘결과 공개’로 발표하세요'], revealed: ['결과 공개', '패자부터 정체 맞히기 → 가면 공개']};
+  function renderAll() {
+    const ta = tallyAll(), tot = ta.n.reduce((p, q) => p + q, 0), show = S.phase === 'revealed' || S.live;
+    const rev = S.phase === 'revealed', mx = Math.max(...ta.n), nTop = ta.n.filter(x => x === mx).length;
+    const a0 = adjOf(S.cur);
+    $('all4').innerHTML = [0, 1, 2, 3].map(k => {
+      const win = rev && mx > 0 && ta.n[k] === mx;
+      return `<div class="card c${k} ${win ? 'win' : (rev && mx > 0 ? 'lose' : '')}">
+        <div class="crown ${win ? '' : 'hide'}">👑 ${nTop > 1 ? '공동 1위' : '인기상'}</div>
+        <div class="no">${k + 1}번</div><div class="nm" data-nm="${k}"></div>
+        <div class="cnt">${show ? ta.n[k] : '?'}</div>
+        <div class="pct">${show && tot ? Math.round(ta.n[k] / tot * 100) + '%' : ''}</div>
+        <div class="adj"><button data-adj4="${k},-1" aria-label="${k + 1}번 한 표 빼기">−1</button><button data-adj4="${k},1" aria-label="${k + 1}번 한 표 더하기">+1</button><span class="small">${a0[k] ? `(${a0[k] > 0 ? '+' : ''}${a0[k]})` : ''}</span></div>
+      </div>`;
+    }).join('');
+    $('all4').querySelectorAll('[data-nm]').forEach(el => { el.textContent = S.masks[+el.dataset.nm] || '?'; });
+    $('nVote').textContent = ta.phone;
+    if (rev && nTop > 1 && mx > 0) $('phaseHelp').textContent = '공동 1위입니다! 손들기 보정(+1)으로 결정하세요';
+  }
   function render() {
+    const all = isAll();
+    $('vsBox').classList.toggle('hide', all); $('bar').classList.toggle('hide', all); $('all4').classList.toggle('hide', !all);
+    $('mTitle').textContent = all ? `${S.cur + 1}라운드 · 인기 투표 (가면 1~4)` : `${S.cur + 1}라운드 / 총 ${S.matches.length}대결`;
+    $('phase').textContent = PH[S.phase][0]; $('phase').className = 'phase ' + S.phase;
+    $('phaseHelp').textContent = PH[S.phase][1];
+    if (all) {
+      renderAll();
+      $('bOpen').disabled = S.phase === 'open';
+      $('bOpen').textContent = S.phase === 'closed' || S.phase === 'revealed' ? '▶ 투표 다시 열기' : '▶ 투표 시작';
+      $('bClose').disabled = S.phase !== 'open';
+      $('bReveal').disabled = S.phase === 'revealed' || S.phase === 'idle';
+      $('bNext').disabled = S.cur >= S.matches.length - 1;
+      $('live').checked = !!S.live;
+      renderSetup(false);
+      return;
+    }
     const t = tally(), tot = t.a + t.b, show = S.phase === 'revealed' || S.live;
     $('mTitle').textContent = `${S.cur + 1}라운드 / 총 ${S.matches.length}대결`;
     $('phase').textContent = PH[S.phase][0]; $('phase').className = 'phase ' + S.phase;
@@ -2618,7 +2680,9 @@ function host() {
     $('masks').innerHTML = S.masks.map((_, i) => `<label class="small">출연자 ${i + 1}<input id="mask${i}" maxlength="20"></label>`).join('');
     S.masks.forEach((v, i) => { $('mask' + i).value = v; });
     const opts = sel => S.masks.map((n, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}></option>`).join('');
-    $('mlist').innerHTML = S.matches.map((x, i) => `<div class="mrow ${i === S.cur ? 'cur' : ''}"><button data-go="${i}" title="이 대결로 이동">${i + 1}</button><select data-ms="${i},a">${opts(x.a)}</select><span>vs</span><select data-ms="${i},b">${opts(x.b)}</select><button data-del="${i}" aria-label="대결 삭제" ${S.matches.length < 2 ? 'disabled' : ''}>✕</button></div>`).join('');
+    $('mlist').innerHTML = S.matches.map((x, i) => x.t === 'all'
+      ? `<div class="mrow ${i === S.cur ? 'cur' : ''}" style="grid-template-columns:auto minmax(0,1fr) auto"><button data-go="${i}" title="이 투표로 이동">${i + 1}</button><span>⭐ 인기 투표 (가면 1~4 중 한 명)</span><button data-del="${i}" aria-label="투표 삭제" ${S.matches.length < 2 ? 'disabled' : ''}>✕</button></div>`
+      : `<div class="mrow ${i === S.cur ? 'cur' : ''}"><button data-go="${i}" title="이 대결로 이동">${i + 1}</button><select data-ms="${i},a">${opts(x.a)}</select><span>vs</span><select data-ms="${i},b">${opts(x.b)}</select><button data-del="${i}" aria-label="대결 삭제" ${S.matches.length < 2 ? 'disabled' : ''}>✕</button></div>`).join('');
     $('mlist').querySelectorAll('option').forEach(o => { o.textContent = S.masks[+o.value]; });
   }
 
@@ -2650,12 +2714,14 @@ function host() {
     save(); render(); renderSetup(true); broadcast();
   });
   $('bAddM').onclick = act(() => { S.matches.push({a: 0, b: 1}); });
+  $('bAddAll').onclick = act(() => { S.matches.push({t: 'all'}); });
+  $('all4').addEventListener('click', e => { const v = e.target.dataset.adj4; if (!v) return; const [k, d] = v.split(','); const a0 = adjOf(S.cur); a0[k] = (a0[k] || 0) + +d; save(); render(); broadcast(); });
   let armed = '';
   const twoStep = (id, label, f) => $(id).onclick = () => {
     if (armed !== id) { armed = id; $('resetMsg').textContent = `정말 ${label}하려면 한 번 더 누르세요.`; setTimeout(() => { if (armed === id) { armed = ''; $('resetMsg').textContent = ''; } }, 4000); return; }
     armed = ''; $('resetMsg').textContent = label + ' 완료'; f(); save(); render(); renderSetup(true); broadcast();
   };
-  twoStep('bResetM', '이 대결 표 초기화', () => { S.votes[S.cur] = {}; S.adj[S.cur] = {a: 0, b: 0}; S.phase = 'idle'; });
+  twoStep('bResetM', '이 대결 표 초기화', () => { S.votes[S.cur] = {}; delete S.adj[S.cur]; S.phase = 'idle'; });
   twoStep('bResetAll', '전체 새로 시작', () => { const keep = {peerId: S.peerId, masks: S.masks, matches: S.matches}; S = Object.assign(fresh(), keep); });
 
   // ---------- QR ----------
@@ -2724,7 +2790,8 @@ function voter() {
   function draw() {
     const b = $('vBody');
     if (!st) { b.innerHTML = '<div class="vmsg"><div class="disp">잠시만요</div>사회자 화면에 연결하고 있어요</div>'; return; }
-    const head = `<div class="small" style="text-align:center;font-weight:700">${st.round}라운드</div>`;
+    const head = `<div class="small" style="text-align:center;font-weight:700">${st.round}라운드${st.kind === 'all' ? ' · 인기 투표' : ''}</div>`;
+    if (st.kind === 'all') { drawAll(b, head); return; }
     if (st.phase === 'idle') {
       b.innerHTML = head + '<div class="vmsg"><div class="disp">무대 감상 중 🎶</div><span id="vt"></span><br>두 무대가 끝나면 투표가 열립니다</div>';
       $('vt').textContent = `${st.a} vs ${st.b}`; return;
@@ -2754,6 +2821,37 @@ function voter() {
       b.innerHTML = head + '<div class="vmsg"><div class="disp" id="vw"></div><span id="vt"></span></div>';
       $('vw').textContent = w ? `👑 ${w} 승리!` : '동점!';
       $('vt').textContent = `${st.a} ${r.a}표 : ${r.b}표 ${st.b}`;
+    }
+  }
+  function drawAll(b, head) {
+    const N = st.names || [], nm = k => N[+k] || `가면 ${+k + 1}`;
+    if (st.phase === 'idle') {
+      b.innerHTML = head + '<div class="vmsg"><div class="disp">인기 투표 준비 중 ⭐</div>곧 가면 1~4번 중<br>가장 마음에 든 가수를 고를 수 있어요</div>'; return;
+    }
+    if (st.phase === 'open') {
+      b.innerHTML = head + `<div class="vmsg" style="padding:14px"><div class="disp" style="font-size:24px;margin:0">가장 마음에 든 가면은?</div></div>
+        <div class="vgrid">${[0, 1, 2, 3].map(k => `<button class="vbtn c${k}" id="v4_${k}"><small>${k + 1}번</small><span data-vn="${k}"></span></button>`).join('')}</div>
+        <div class="vmsg hide" id="vdone" style="padding:14px;font-size:17px"></div>`;
+      b.querySelectorAll('[data-vn]').forEach(el => { el.textContent = nm(el.dataset.vn); });
+      [0, 1, 2, 3].forEach(k => { $('v4_' + k).onclick = () => vote(String(k)); });
+      if (st.my !== null && st.my !== undefined) {
+        [0, 1, 2, 3].forEach(k => $('v4_' + k).classList.add(String(k) === st.my ? 'sel' : 'dim'));
+        const d = $('vdone'); d.classList.remove('hide');
+        d.textContent = `✅ ${nm(st.my)}에게 투표했어요${pending ? ' (전송 중…)' : ''}. 마감 전엔 바꿀 수 있어요.`;
+      }
+      return;
+    }
+    if (st.phase === 'closed') {
+      b.innerHTML = head + '<div class="vmsg"><div class="disp">투표 마감!</div><span id="vt"></span><br>무대 화면에서 결과를 확인하세요</div>';
+      $('vt').textContent = st.my !== null && st.my !== undefined ? `내 선택: ${nm(st.my)}` : '이번 투표엔 참여하지 않았어요';
+      return;
+    }
+    if (st.phase === 'revealed') {
+      const r = st.result || [0, 0, 0, 0], mx = Math.max(...r), top = [0, 1, 2, 3].filter(k => r[k] === mx);
+      b.innerHTML = head + '<div class="vmsg"><div class="disp" id="vw"></div><span id="vt"></span></div>';
+      $('vw').textContent = mx > 0 ? (top.length > 1 ? '공동 1위!' : `👑 ${nm(top[0])} 인기상!`) : '투표가 없었어요';
+      $('vt').innerHTML = '';
+      [0, 1, 2, 3].forEach(k => { const line = document.createElement('div'); line.textContent = `${nm(k)} ${r[k]}표`; $('vt').appendChild(line); });
     }
   }
   draw(); connect();
