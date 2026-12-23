@@ -109,7 +109,8 @@ details summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;alig
 .vbtn.dim{opacity:.4}
 .vor{text-align:center;font-family:"Black Han Sans",sans-serif;color:var(--gold);font-size:26px}
 .vfoot{text-align:center}
-.all4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.all4{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:12px}
+.all4 .card{padding:20px 10px}
 @media(max-width:900px){.all4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .all4 .card .nm{font-size:clamp(22px,2.4vw,38px)}
 .all4 .card .cnt{font-size:clamp(40px,5vw,80px)}
@@ -117,6 +118,11 @@ details summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;alig
 .card.c1,.vbtn.c1{background:linear-gradient(160deg,#1f55c9,#10285c)}
 .card.c2,.vbtn.c2{background:linear-gradient(160deg,#1f8a4c,#0b3a20)}
 .card.c3,.vbtn.c3{background:linear-gradient(160deg,#7a3ad1,#2d1257)}
+.card.c4,.vbtn.c4{background:linear-gradient(160deg,#c2620e,#5a2a05)}
+.card.c5,.vbtn.c5{background:linear-gradient(160deg,#0f8791,#063a3f)}
+.card.c6,.vbtn.c6{background:linear-gradient(160deg,#b52a86,#4f0f3a)}
+.card.c7,.vbtn.c7{background:linear-gradient(160deg,#6b6f7a,#2c2f36)}
+.vgrid .vbtn:last-child:nth-child(odd){grid-column:1/-1}
 .vgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .vgrid .vbtn{min-height:120px;font-size:clamp(24px,7vw,34px)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -204,6 +210,9 @@ details summary{cursor:pointer;font-weight:900;min-height:44px;display:flex;alig
         <summary>⚙ 출연자·대결 설정</summary>
         <div class="small" style="margin:6px 0 10px">가면 이름(닉네임)을 적으세요. 휴대폰 투표 버튼에 그대로 나옵니다.</div>
         <div class="masks" id="masks"></div>
+        <div class="adj" style="justify-content:flex-start;margin-top:10px"><span class="small">출연자 수 <b id="nMask"></b></span><button id="bDelMask">− 1명 빼기</button><button id="bAddMask">+ 1명 추가</button></div>
+        <div class="small" id="maskMsg" role="status"></div>
+        <div class="small">인기 투표에는 출연자 모두가 나와요. 투표 중에는 인원을 바꿀 수 없어요.</div>
         <div class="small" style="margin:14px 0 6px">대결 순서</div>
         <div class="mlist" id="mlist"></div>
         <div class="ctrl" style="margin-top:10px"><button id="bAddM">+ 대결 추가</button><button id="bAddAll">+ 인기 투표 추가</button></div>
@@ -7522,7 +7531,7 @@ function gate() {
 function host(auth) {
   $('host').classList.remove('hide');
   const hostRef = FB.doc(db, 'show/host'), stateRef = FB.doc(db, 'show/state');
-  const newMatch = x => x.t === 'all' ? {k: rid(16), t: 'all', adj: {0: 0, 1: 0, 2: 0, 3: 0}, opened: false} : {k: rid(16), a: x.a, b: x.b, adj: {a: 0, b: 0}, opened: false};
+  const newMatch = x => x.t === 'all' ? {k: rid(16), t: 'all', adj: {}, opened: false} : {k: rid(16), a: x.a, b: x.b, adj: {a: 0, b: 0}, opened: false};
   const fresh = () => ({
     sess: rid(16), masks: ['가면 1', '가면 2', '가면 3', '가면 4'],
     matches: [{a: 0, b: 1}, {a: 2, b: 3}, {t: 'all'}].map(newMatch),
@@ -7535,10 +7544,11 @@ function host(auth) {
   let stopBallots = () => {}, stopJoins = () => {};
   const m = () => S.matches[S.cur] || S.matches[0];
   const isAll = (x = m()) => x.t === 'all';
+  const MIN = 2, MAX = 8, nums = s => s.masks.map((_, i) => String(i)); // 출연자 수
   const name = i => S.masks[i] || `가면 ${i + 1}`;
 
   function tally() {
-    const x = m(), ks = isAll(x) ? ['0', '1', '2', '3'] : ['a', 'b'], ph = Object.fromEntries(ks.map(k => [k, 0]));
+    const x = m(), ks = isAll(x) ? nums(S) : ['a', 'b'], ph = Object.fromEntries(ks.map(k => [k, 0]));
     for (const c of ballots.values()) if (c in ph) ph[c]++;
     const n = {}; ks.forEach(k => { n[k] = Math.max(0, ph[k] + (x.adj[k] || 0)); });
     return {n, phone: ks.reduce((p, k) => p + ph[k], 0)};
@@ -7547,8 +7557,8 @@ function host(auth) {
   function pubOf(s) {
     const x = s.matches[s.cur], all = x.t === 'all', o = {
       sess: s.sess, key: x.k, phase: s.phase, round: s.cur + 1, total: s.matches.length,
-      kind: all ? 'all' : 'duel', choices: all ? ['0', '1', '2', '3'] : ['a', 'b'],
-      names: all ? s.masks.slice(0, 4) : [s.masks[x.a], s.masks[x.b]], result: null
+      kind: all ? 'all' : 'duel', choices: all ? nums(s) : ['a', 'b'],
+      names: all ? s.masks.slice() : [s.masks[x.a], s.masks[x.b]], result: null
     };
     if (s.phase === 'revealed') o.result = tally().n;
     return o;
@@ -7632,8 +7642,9 @@ function host(auth) {
   const PH = {idle: ['대기', '‘투표 시작’을 누르면 휴대폰에 버튼이 열립니다'], open: ['투표 중', '관객이 휴대폰으로 투표하는 중'], closed: ['마감', '‘결과 공개’로 발표하세요'], revealed: ['결과 공개', '패자부터 정체 맞히기 → 가면 공개']};
   const sgn = v => v ? `(${v > 0 ? '+' : ''}${v})` : '';
   function renderAll(t, show, rev) {
-    const v = [0, 1, 2, 3].map(k => t.n[k]), tot = v.reduce((p, q) => p + q, 0), mx = Math.max(...v), nTop = v.filter(x => x === mx).length;
-    if (!$('all4').children.length) $('all4').innerHTML = [0, 1, 2, 3].map(k => `<div class="card c${k}" id="c4_${k}">
+    const v = S.masks.map((_, k) => t.n[k]), tot = v.reduce((p, q) => p + q, 0), mx = Math.max(...v), nTop = v.filter(x => x === mx).length;
+    $('all4').style.setProperty('--n', v.length > 5 ? Math.ceil(v.length / 2) : v.length);
+    if ($('all4').children.length !== v.length) $('all4').innerHTML = v.map((_, k) => `<div class="card c${k}" id="c4_${k}">
         <div class="crown hide"></div><div class="no">${k + 1}번</div><div class="nm"></div><div class="cnt"></div><div class="pct"></div>
         <div class="adj"><button data-adj="${k},-1" aria-label="${k + 1}번 한 표 빼기">−1</button><button data-adj="${k},1" aria-label="${k + 1}번 한 표 더하기">+1</button><span class="small av"></span></div>
       </div>`).join('');
@@ -7650,7 +7661,7 @@ function host(auth) {
     if (!ready) return;
     const x = m(), all = isAll(x), t = tally(), rev = S.phase === 'revealed', show = rev || S.live;
     $('vsBox').classList.toggle('hide', all); $('bar').classList.toggle('hide', all); $('all4').classList.toggle('hide', !all);
-    $('mTitle').textContent = all ? `${S.cur + 1}라운드 · 인기 투표 (가면 1~4)` : `${S.cur + 1}라운드 / 총 ${S.matches.length}대결`;
+    $('mTitle').textContent = all ? `${S.cur + 1}라운드 · 인기 투표 (가면 1~${S.masks.length})` : `${S.cur + 1}라운드 / 총 ${S.matches.length}대결`;
     $('phase').textContent = PH[S.phase][0]; $('phase').className = 'phase ' + S.phase;
     $('phaseHelp').textContent = ballotsReady ? PH[S.phase][1] : '표를 불러오는 중…';
     $('nVote').textContent = t.phone;
@@ -7675,16 +7686,22 @@ function host(auth) {
     $('live').checked = !!S.live;
     renderSetup();
   }
-  // 이름 칸은 한 번만 만들고, 입력 중인 칸은 건드리지 않음 (한글이 끊기지 않게)
-  $('masks').innerHTML = [0, 1, 2, 3].map(i => `<label class="small">출연자 ${i + 1}<input id="mask${i}" maxlength="20" autocomplete="off"></label>`).join('');
+  // 이름 칸은 인원이 바뀔 때만 다시 만들고, 입력 중인 칸은 건드리지 않음 (한글이 끊기지 않게)
+  function maskFields() {
+    if ($('masks').children.length !== S.masks.length) $('masks').innerHTML = S.masks.map((_, i) => `<label class="small">출연자 ${i + 1}<input id="mask${i}" maxlength="20" autocomplete="off"></label>`).join('');
+    $('nMask').textContent = S.masks.length + '명';
+    $('bAddMask').disabled = S.phase === 'open' || S.masks.length >= MAX;
+    $('bDelMask').disabled = S.phase === 'open' || S.masks.length <= MIN;
+  }
   let setupSig = '';
   function renderSetup() {
+    maskFields();
     S.masks.forEach((v, i) => { const el = $('mask' + i); if (el && el !== document.activeElement && el.value !== v) el.value = v; });
     const sig = canon([S.masks, S.matches.map(x => [x.k, x.t || '', x.a ?? '', x.b ?? '']), S.cur]);
     if (sig === setupSig) return; setupSig = sig;
     const opts = sel => S.masks.map((n, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}></option>`).join(''), one = S.matches.length < 2 ? 'disabled' : '';
     $('mlist').innerHTML = S.matches.map((x, i) => x.t === 'all'
-      ? `<div class="mrow ${i === S.cur ? 'cur' : ''}" style="grid-template-columns:auto minmax(0,1fr) auto"><button data-go="${i}" title="이 투표로 이동">${i + 1}</button><span>⭐ 인기 투표 (가면 1~4 중 한 명)</span><button data-del="${i}" aria-label="투표 삭제" ${one}>✕</button></div>`
+      ? `<div class="mrow ${i === S.cur ? 'cur' : ''}" style="grid-template-columns:auto minmax(0,1fr) auto"><button data-go="${i}" title="이 투표로 이동">${i + 1}</button><span>⭐ 인기 투표 (가면 1~${S.masks.length} 중 한 명)</span><button data-del="${i}" aria-label="투표 삭제" ${one}>✕</button></div>`
       : `<div class="mrow ${i === S.cur ? 'cur' : ''}"><button data-go="${i}" title="이 대결로 이동">${i + 1}</button><select data-ms="${i},a" aria-label="${i + 1}번째 대결 1번">${opts(x.a)}</select><span>vs</span><select data-ms="${i},b" aria-label="${i + 1}번째 대결 2번">${opts(x.b)}</select><button data-del="${i}" aria-label="대결 삭제" ${one}>✕</button></div>`).join('');
     $('mlist').querySelectorAll('option').forEach(o => { o.textContent = S.masks[+o.value]; });
   }
@@ -7702,6 +7719,12 @@ function host(auth) {
     const i = +e.target.id.replace('mask', ''), v = e.target.value.trim() || `가면 ${i + 1}`; e.target.value = v;
     commit(s => { s.masks[i] = v; });
   });
+  $('bAddMask').onclick = () => { $('maskMsg').textContent = ''; commit(s => { if (s.masks.length < MAX) s.masks.push(`가면 ${s.masks.length + 1}`); }); };
+  $('bDelMask').onclick = () => {
+    const last = S.masks.length - 1, used = S.matches.findIndex(x => x.t !== 'all' && (x.a === last || x.b === last));
+    if (used >= 0) { $('maskMsg').textContent = `${name(last)}은(는) ${used + 1}번째 대결에 있어서 뺄 수 없어요. 대결부터 바꿔 주세요.`; return; }
+    $('maskMsg').textContent = ''; commit(s => { if (s.masks.length > MIN) s.masks.pop(); });
+  };
   $('mlist').addEventListener('change', e => {
     const [i, k] = (e.target.dataset.ms || '').split(','); if (!k) return; const v = +e.target.value;
     commit(s => { s.matches[+i][k] = v; });
@@ -7799,14 +7822,14 @@ function voter() {
     const all = st.kind === 'all', x = mine(), N = st.names;
     const head = `<div class="small" style="text-align:center;font-weight:700">${+st.round}라운드${all ? ' · 인기 투표' : ''}</div>`;
     if (st.phase === 'idle') {
-      if (all) { b.innerHTML = head + '<div class="vmsg"><div class="disp">인기 투표 준비 중 ⭐</div>곧 가면 1~4번 중<br>가장 마음에 든 가수를 고를 수 있어요</div>'; return; }
+      if (all) { b.innerHTML = head + '<div class="vmsg"><div class="disp">인기 투표 준비 중 ⭐</div>곧 가면 1~' + N.length + '번 중<br>가장 마음에 든 가수를 고를 수 있어요</div>'; return; }
       b.innerHTML = head + '<div class="vmsg"><div class="disp">무대 감상 중 🎶</div><span id="vt"></span><br>두 무대가 끝나면 투표가 열립니다</div>';
       $('vt').textContent = `${N[0]} vs ${N[1]}`; return;
     }
     if (st.phase === 'open') {
       const btn = (c, cls, small) => `<button class="vbtn ${cls}" data-c="${c}" aria-pressed="${!!x && x.c === c}"><small>${small}</small><span></span></button>`;
       b.innerHTML = head + `<div class="vmsg" style="padding:14px"><div class="disp" style="font-size:24px;margin:0">${all ? '가장 마음에 든 가면은?' : '더 잘한 가수는?'}</div></div>`
-        + (all ? `<div class="vgrid">${[0, 1, 2, 3].map(k => btn(String(k), 'c' + k, `${k + 1}번`)).join('')}</div>`
+        + (all ? `<div class="vgrid">${N.map((_, k) => btn(String(k), 'c' + k, `${k + 1}번`)).join('')}</div>`
                : btn('a', 'a', '1번 · 먼저 부른 가수') + '<div class="vor">VS</div>' + btn('b', 'b', '2번 · 나중에 부른 가수'))
         + '<div class="vmsg hide" id="vdone" role="status" style="padding:14px;font-size:17px"></div>';
       b.querySelectorAll('[data-c]').forEach(el => {
